@@ -19,13 +19,13 @@ Every scan writes three HTML views of the same snapshot, plus the text a pipelin
 | File | The question it answers |
 | --- | --- |
 | `summary.md` | What was found, in a few lines, and how many exceptions were skipped? |
-| `report.html` | Which chains rank first, which edge do I remove, and which private code is unused? |
+| `report.html` | Which chains rank first, which edge do I remove, and which packages are unused? |
 | `graph.html` | If I select this issue, what is the walk, the diagnosis, and the next change? |
 | `threat-model.html` | How does the same snapshot read by severity, reachability, exploitability, STRIDE, DREAD, or PASTA? |
 
 A GitHub Actions run writes `summary.md` into the job log after the attack-path step and before checkout's post step. The same text is the job summary. On a pull request the action still updates one comment with the longer work queue. The `attack-path-report` artifact holds the HTML. A GitLab job and an Azure DevOps pipeline print that summary and publish the same files. A local run writes them under `--out`.
 
-Read the summary first. It counts critical, high, and medium paths, the findings that stayed, unused private symbols that can be removed, and the exceptions that were skipped. The HTML pages are where a finding opens into the file, the line, how an attacker can use it, and the exception record.
+Read the summary first. It counts critical, high, and medium paths, the findings that stayed, unused packages that can be removed, and the exceptions that were skipped. The HTML pages are where a finding opens into the file, the line, how an attacker can use it, and the exception record.
 
 ## How do I know a chain is worth a ticket?
 
@@ -97,7 +97,7 @@ A hit requires structural evidence: a call, a string-built query, a credential l
 
 The runtime scan then keeps a finding only when this checkout confirmed the file, the line, and the evidence. A learned name is published only when it sits on a walk, or in a file that already has a confirmed finding. That check runs in the same scan as exception handling.
 
-The same run follows calls inside each file and recommends removal of private or unexported code that no live code can reach, including a private helper whose only caller is other unused private code. Public and exported symbols stay, because a caller outside this tree may use them. A name mentioned from another file, a decorator, or a module-level call stays. The recommendation is near 100 percent confidence. Those items use rule APP07, so an exception can keep one of them. Dependency folders such as `vendor`, `third_party`, `site-packages`, `.next`, `coverage`, and `bower_components` are not part of this pass.
+The same run reads dependency manifests and recommends removal of packages and libraries that nothing in the repository imports, requires, scripts, or configures. Python, npm, Go, Rust, Java, Gradle, PHP, Ruby, Dart, and NuGet manifests are included. A declared name counts as used when source imports it, a script or workflow runs it, or a tool config names it. Import aliases such as `PyYAML` to `yaml` are recognized. Peer dependencies and build backends stay. The recommendation is near 100 percent confidence. Those items use rule APP07, so an exception can keep one of them. Lockfiles and dependency folders such as `vendor`, `third_party`, `site-packages`, `.next`, `coverage`, and `bower_components` are not treated as evidence that a package is used.
 
 ## How do I run it on GitHub?
 
@@ -156,7 +156,7 @@ The calling workflow needs `contents: read` and, if pull-request comments are le
 | `max_critical` | empty | Fail the job when critical paths exceed this count. The exception-scan job sets `0`. Empty reports only |
 | `max_high` | empty | Fail the job when high paths exceed this count. Empty reports only |
 
-Open **Actions**, then the **Attack paths** run. Read the **Scan summary** step on the `exception-scan` job. It is the high-level result: path counts, findings kept, unused symbols, and exceptions skipped. The job summary panel shows the same text. Critical and high walks are also file annotations on that run. Download `attack-path-report` for the HTML.
+Open **Actions**, then the **Attack paths** run. Read the **Scan summary** step on the `exception-scan` job. It is the high-level result: path counts, findings kept, unused packages, and exceptions skipped. The job summary panel shows the same text. Critical and high walks are also file annotations on that run. Download `attack-path-report` for the HTML.
 
 There is also a local installer: `python -m pathfinder install path\to\repository-to-scan` writes the same GitHub workflow. `--platform gitlab` writes the GitLab include. `--platform azure` writes the Azure DevOps pipeline. GitLab and Azure fail the job on the same rule: critical paths left after the exception scan.
 
@@ -233,7 +233,7 @@ PowerShell uses the same commands with backslashes. Open `out/repository-to-scan
 | File | What it is |
 | --- | --- |
 | `summary.md` | What was found, and how many exceptions were skipped |
-| `report.html` | Ranked chains, finding records, and unused code |
+| `report.html` | Ranked chains, finding records, and unused packages |
 | `graph.html` | Diagnostic graph |
 | `threat-model.html` | Grouped threat model |
 | `graph-report.md` | God nodes, communities, and chains |
@@ -319,7 +319,7 @@ system(params[:cmd])
 
 The next run of that repository reads the committed file from the checkout. That case leaves the paths, the graph, and the severity, STRIDE, DREAD, and PASTA groups. The threat model lists it under **Exceptions**, with the reason and who marked it. The scan summary counts it under **Exceptions skipped**. An older `.pathfinder/exceptions.yml` in that same repository is still read.
 
-Open any finding in `report.html`, `graph.html`, or `threat-model.html` and the record includes the exception snippet for that one issue: file, rule, line, and a blank reason. Copy it into `pathfinder-exceptions.yml`, or put `# pathfinder: false-positive:` on the line above the evidence. A blank reason does not hide the finding. Unused-code removals use rule APP07 and follow the same record.
+Open any finding in `report.html`, `graph.html`, or `threat-model.html` and the record includes the exception snippet for that one issue: file, rule, line, and a blank reason. Copy it into `pathfinder-exceptions.yml`, or put `# pathfinder: false-positive:` on the line above the evidence. A blank reason does not hide the finding. Unused-package removals use rule APP07 and follow the same record.
 
 ## What if I want a service beside the pipeline?
 
@@ -354,7 +354,7 @@ Pull-request comments from the service are posted only when `PATHFINDER_POST_COM
 - `pathfinder/universal.py` reads every other program, then records smaller signals
 - `pathfinder/adapt.py` learns this repository's names locally and holds back likely false positives
 - `pathfinder/exceptions.py` applies remediation false positives and the runtime validation gate
-- `pathfinder/unused.py` recommends private code no live call can reach
+- `pathfinder/unused.py` recommends declared packages and libraries nothing in the repository references
 - `pathfinder/chains.py` composes stories
 - `pathfinder/query.py` answers a hypothesis
 - `pathfinder/rules/` holds the shipped objective templates

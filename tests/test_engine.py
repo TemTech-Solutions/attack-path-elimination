@@ -592,154 +592,217 @@ def test_local_learner_holds_placeholder_names(tmp_path: Path):
     )
 
 
-def test_unused_code_recommends_only_unreferenced_private_symbols(tmp_path: Path):
+def test_unused_packages_are_recommended_for_removal(tmp_path: Path):
+    (tmp_path / "requirements.txt").write_text(
+        "flask\n"
+        "PyYAML\n"
+        "abandoned-lib\n"
+        "python-dotenv\n"
+        "# a comment is not a package\n"
+        "-r other.txt\n",
+        encoding="utf-8",
+    )
     (tmp_path / "app.py").write_text(
-        "from helpers import used, abandoned\n"
+        "import flask\n"
+        "import yaml\n"
+        "import httpx\n"
+        "from dotenv import load_dotenv\n"
         "\n"
-        "def _dead():\n"
-        "    return 1\n"
-        "\n"
-        "def _called():\n"
-        "    return 2\n"
-        "\n"
-        "def public_entry():\n"
-        "    return used(_called())\n"
-        "\n"
-        "def _island():\n"
-        "    return _island_helper()\n"
-        "\n"
-        "def _island_helper():\n"
-        "    return 4\n"
-        "\n"
-        "@decorator\n"
-        "def _registered():\n"
-        "    return 3\n",
+        "load_dotenv()\n"
+        "httpx.get('https://example.test')\n",
         encoding="utf-8",
     )
-    (tmp_path / "web.js").write_text(
-        "function jsDeadHelper() {\n"
-        "  return 1;\n"
-        "}\n"
-        "function jsLiveHelper() {\n"
-        "  return 1;\n"
-        "}\n"
-        "function jsIsland() {\n"
-        "  return jsIslandHelper();\n"
-        "}\n"
-        "function jsIslandHelper() {\n"
-        "  return 1;\n"
-        "}\n"
-        "export function externalApi() {\n"
-        "  return jsLiveHelper();\n"
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\n"
+        "name = 'demo'\n"
+        "version = '0.1.0'\n"
+        "dependencies = [\n"
+        "  'httpx>=0.27',\n"
+        "  'unused-pyproject-lib>=1',\n"
+        "]\n"
+        "\n"
+        "[project.optional-dependencies]\n"
+        "dev = ['pytest>=8']\n"
+        "\n"
+        "[tool.pytest.ini_options]\n"
+        "addopts = '-q'\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text(
+        "{\n"
+        '  "dependencies": {\n'
+        '    "lodash": "^4.17.21",\n'
+        '    "left-pad": "^1.3.0"\n'
+        "  },\n"
+        '  "devDependencies": {\n'
+        '    "eslint": "^8.0.0",\n'
+        '    "unused-dev-tool": "^1.0.0"\n'
+        "  },\n"
+        '  "peerDependencies": {\n'
+        '    "react": "^18.0.0"\n'
+        "  },\n"
+        '  "scripts": {\n'
+        '    "lint": "eslint src"\n'
+        "  }\n"
         "}\n",
         encoding="utf-8",
     )
-    (tmp_path / "Box.java").write_text(
-        "public class Box {\n"
-        "  public void open() { usedSecret(); }\n"
-        "  private void unusedSecret() {}\n"
-        "  private void usedSecret() {}\n"
-        "  private void islandSecret() { islandHelper(); }\n"
-        "  private void islandHelper() {}\n"
+    (tmp_path / "src.js").write_text('const _ = require("lodash");\n', encoding="utf-8")
+    (tmp_path / "go.mod").write_text(
+        "module example.com/app\n\n"
+        "go 1.22\n\n"
+        "require (\n"
+        "\tgithub.com/gin-gonic/gin v1.9.0\n"
+        "\tgithub.com/unused/lib v0.1.0\n"
+        "\tgithub.com/pkg/errors v0.9.1 // indirect\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.go").write_text(
+        'package main\nimport "github.com/gin-gonic/gin"\nfunc main() { gin.New() }\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "Cargo.toml").write_text(
+        "[dependencies]\n"
+        'serde = "1"\n'
+        'unused-crate = "0.1"\n'
+        "\n"
+        "[dev-dependencies]\n"
+        'criterion = "0.5"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "lib.rs").write_text("use serde::Serialize;\n", encoding="utf-8")
+    (tmp_path / "composer.json").write_text(
+        "{\n"
+        '  "require": {"php": "^8.2", "monolog/monolog": "^2.0"},\n'
+        '  "require-dev": {"phpunit/phpunit": "^9.0", "unused/vendor-lib": "^1.0"}\n'
         "}\n",
         encoding="utf-8",
     )
-    (tmp_path / "Box.php").write_text(
-        "<?php\n"
-        "class Box {\n"
-        "  public function open() { return $this->phpLiveHelper(); }\n"
-        "  private function phpDeadHelper() { return 1; }\n"
-        "  private function phpLiveHelper() { return 1; }\n"
-        "  private function phpIsland() { return $this->phpIslandHelper(); }\n"
-        "  private function phpIslandHelper() { return 1; }\n"
+    (tmp_path / "log.php").write_text("<?php\nuse Monolog\\Logger;\n", encoding="utf-8")
+    (tmp_path / "Gemfile").write_text('gem "rails"\ngem "unused_gem"\n', encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "application.rb").write_text('require "rails/all"\n', encoding="utf-8")
+    (tmp_path / "pom.xml").write_text(
+        "<project>\n"
+        "  <dependencyManagement>\n"
+        "    <dependencies>\n"
+        "      <dependency>\n"
+        "        <groupId>com.example</groupId>\n"
+        "        <artifactId>managed-not-direct</artifactId>\n"
+        "        <version>1.0.0</version>\n"
+        "      </dependency>\n"
+        "    </dependencies>\n"
+        "  </dependencyManagement>\n"
+        "  <dependencies>\n"
+        "    <dependency>\n"
+        "      <groupId>com.google.guava</groupId>\n"
+        "      <artifactId>guava</artifactId>\n"
+        "      <version>32.1.2-jre</version>\n"
+        "    </dependency>\n"
+        "    <dependency>\n"
+        "      <groupId>com.example</groupId>\n"
+        "      <artifactId>unused-java-lib</artifactId>\n"
+        "      <version>1.0.0</version>\n"
+        "    </dependency>\n"
+        "  </dependencies>\n"
+        "</project>\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "build.gradle").write_text(
+        "dependencies {\n"
+        "    implementation 'com.example:unused-gradle-lib:1.0.0'\n"
+        "    testImplementation 'junit:junit:4.13.2'\n"
         "}\n",
         encoding="utf-8",
     )
-    (tmp_path / "Box.cs").write_text(
-        "class Box {\n"
-        "  public void Open() { csLiveHelper(); }\n"
-        "  private void csDeadHelper() {}\n"
-        "  private void csLiveHelper() {}\n"
-        "  private void csIsland() { csIslandHelper(); }\n"
-        "  private void csIslandHelper() {}\n"
-        "}\n",
+    (tmp_path / "App.java").write_text(
+        "import com.google.common.collect.Lists;\nclass App {}\n",
         encoding="utf-8",
     )
-    (tmp_path / "lib.go").write_text(
-        "package lib\n"
-        "func goDeadHelper() {}\n"
-        "func goLiveHelper() {}\n"
-        "func goIsland() { goIslandHelper() }\n"
-        "func goIslandHelper() {}\n"
-        "func Exported() { goLiveHelper() }\n",
+    (tmp_path / "App.csproj").write_text(
+        "<Project>\n"
+        "  <ItemGroup>\n"
+        '    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />\n'
+        '    <PackageReference Include="Unused.Package" Version="1.0.0" />\n'
+        "  </ItemGroup>\n"
+        "</Project>\n",
         encoding="utf-8",
     )
+    (tmp_path / "JsonBox.cs").write_text("using Newtonsoft.Json;\nclass JsonBox {}\n", encoding="utf-8")
     result = analyze(tmp_path)
     removals = {item["name"] for item in result["unused"]["removals"]}
     held = {item["name"] for item in result["unused"]["held"]}
-    assert "abandoned" in removals
-    assert "_dead" in removals
-    assert "_island" in removals
-    assert "_island_helper" in removals
-    assert "jsIsland" in removals
-    assert "jsIslandHelper" in removals
-    assert "goIsland" in removals
-    assert "goIslandHelper" in removals
-    assert "islandSecret" in removals
-    assert "islandHelper" in removals
-    assert "phpIsland" in removals
-    assert "phpIslandHelper" in removals
-    assert "csIsland" in removals
-    assert "csIslandHelper" in removals
-    assert "jsDeadHelper" in removals
-    assert "goDeadHelper" in removals
-    assert "phpDeadHelper" in removals
-    assert "csDeadHelper" in removals
-    assert "phpLiveHelper" not in removals
-    assert "csLiveHelper" not in removals
-    assert "unusedSecret" in removals
-    assert "_called" not in removals
-    assert "_registered" not in removals
-    assert "public_entry" not in removals
-    assert "usedSecret" not in removals
-    assert "jsLiveHelper" not in removals
-    assert "goLiveHelper" not in removals
-    assert "externalApi" not in removals
-    assert "Exported" not in removals
-    assert "public_entry" in held
-    assert "externalApi" in held
-    assert "Exported" in held
-    dead = next(item for item in result["unused"]["removals"] if item["name"] == "_dead")
+    for name in (
+        "abandoned-lib",
+        "unused-pyproject-lib",
+        "left-pad",
+        "unused-dev-tool",
+        "github.com/unused/lib",
+        "unused-crate",
+        "criterion",
+        "phpunit/phpunit",
+        "unused/vendor-lib",
+        "unused_gem",
+        "unused-java-lib",
+        "unused-gradle-lib",
+        "junit",
+        "Unused.Package",
+    ):
+        assert name in removals, name
+    for name in (
+        "flask",
+        "PyYAML",
+        "python-dotenv",
+        "httpx",
+        "pytest",
+        "lodash",
+        "eslint",
+        "react",
+        "github.com/gin-gonic/gin",
+        "github.com/pkg/errors",
+        "serde",
+        "monolog/monolog",
+        "php",
+        "rails",
+        "guava",
+        "managed-not-direct",
+        "Newtonsoft.Json",
+    ):
+        assert name not in removals, name
+    assert "react" in held
+    dead = next(item for item in result["unused"]["removals"] if item["name"] == "abandoned-lib")
     assert dead["what"]
     assert dead["effect"]
-    assert dead["next"]
+    assert "lockfile" in dead["next"]
     assert dead["confidence"] == "near 100%"
-    island = next(item for item in result["unused"]["removals"] if item["name"] == "_island_helper")
-    assert "unused private code" in island["why"]
-    assert "_island" in island["why"]
+    assert dead["rule"] == "APP07"
+    assert "abandoned-lib" in dead["why"]
     page = render_unused_html(result)
     assert "How we know" in page
-    assert "Unused code in this repository" in page
+    assert "Unused packages in this repository" in page
     assert "What was found" in page
     assert "How it affects the repo" in page
     assert "Next step" in page
     assert "Leave in place" in page
     comment = pr_comment(result)
-    assert "### Unused code" in comment
+    assert "### Unused packages" in comment
     assert "What was found:" in comment
     (tmp_path / "pathfinder-exceptions.yml").write_text(
         "version: 1\n"
         "exceptions:\n"
-        "  - file: app.py\n"
+        "  - file: requirements.txt\n"
         "    rule: APP07\n"
         "    line: 3\n"
-        "    evidence: def _dead():\n"
-        "    reason: Kept as a documented extension hook\n",
+        "    evidence: abandoned-lib\n"
+        "    reason: Kept as a documented optional integration\n",
         encoding="utf-8",
     )
     second = analyze(tmp_path)
-    assert "_dead" not in {item["name"] for item in second["unused"]["removals"]}
-    assert "abandoned" in {item["name"] for item in second["unused"]["removals"]}
+    names = {item["name"] for item in second["unused"]["removals"]}
+    assert "abandoned-lib" not in names
+    assert "left-pad" in names
 
 
 def test_runtime_validation_drops_unconfirmed_findings():

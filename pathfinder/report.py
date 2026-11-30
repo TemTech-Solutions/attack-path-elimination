@@ -52,7 +52,7 @@ def runtime_summary(result: dict) -> str:
     lines.append(
         f"{len(critical)} critical path(s), {len(high)} high path(s), and {medium} medium path(s). "
         f"{findings} finding(s) stayed in the report. "
-        f"{removals} unused private symbol(s) can be removed."
+        f"{removals} unused package(s) can be removed."
     )
     lines.append("")
     lines.append(f"Exceptions skipped: {skipped}")
@@ -251,7 +251,7 @@ def _unused_lines(result: dict) -> list[str]:
     summary = unused.get("summary") or {}
     removals = list(unused.get("removals") or [])
     held = int(summary.get("held") or 0)
-    lines = ["### Unused code", ""]
+    lines = ["### Unused packages", ""]
     lines.append(f"{len(removals)} unused. {held} left in place.")
     lines.append("")
     if not removals:

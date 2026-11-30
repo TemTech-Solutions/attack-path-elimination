@@ -74,7 +74,7 @@ def threat_page():
 
 @app.get("/unused.html", response_class=HTMLResponse)
 def unused_page():
-    return _page("unused.html", "No unused-code report yet. Run analyze first.")
+    return _page("unused.html", "No unused-package report yet. Run analyze first.")
 
 
 def _page(name: str, missing: str):

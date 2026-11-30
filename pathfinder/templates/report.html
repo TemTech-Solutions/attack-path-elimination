@@ -56,7 +56,7 @@
   <nav class="links">
     <a href="threat-model.html">Threat model</a>
     <a href="graph.html">Graph</a>
-    <a href="unused.html">Unused code</a>
+    <a href="unused.html">Unused packages</a>
   </nav>
   <div class="stats" id="stats"></div>
 </header>
@@ -99,7 +99,7 @@ const stats = [
   ["Critical", card.critical_paths || 0],
   ["High", card.high_paths || 0],
   ["Findings", card.findings || findings.length],
-  ["Unused code", unused.removals || 0],
+  ["Unused packages", unused.removals || 0],
   ["Attack path score", card.attack_path_score || 0]
 ];
 const statsRoot = document.getElementById("stats");
@@ -123,7 +123,7 @@ const medium = paths.filter((path) => path.band === "Medium").length;
 document.getElementById("found").textContent =
   bands.Critical + " critical path(s), " + bands.High + " high path(s), and " + medium +
   " medium path(s). " + findings.length + " finding(s) stayed in this scan. " +
-  (unused.removals || 0) + " unused private symbol(s) can be removed. " +
+  (unused.removals || 0) + " unused package(s) can be removed. " +
   ((data.suppressed || []).length ? (data.suppressed || []).length + " exception(s) were left out. " : "");
 
 const list = document.getElementById("paths");

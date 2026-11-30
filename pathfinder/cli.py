@@ -358,7 +358,7 @@ def _run_phase(
     _print(f"HTML report: {paths['html']}")
     _print(f"Graph: {paths['graph']}")
     _print(f"Threat model: {paths['threat']}")
-    _print(f"Unused code: {paths['unused']}")
+    _print(f"Unused packages: {paths['unused']}")
     return _gate(result, max_critical, max_high)
 
 

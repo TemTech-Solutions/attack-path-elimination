@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Unused code</title>
+<title>Unused packages</title>
 <style>
   :root {
     color-scheme: dark;
@@ -48,7 +48,7 @@
 </head>
 <body>
 <header>
-  <h1>Unused code in this repository</h1>
+  <h1>Unused packages in this repository</h1>
   <p class="muted" id="subtitle"></p>
   <p class="links"><a href="report.html">Summary</a> · <a href="threat-model.html">Threat model</a> · <a href="graph.html">Graph</a></p>
 </header>
@@ -61,7 +61,7 @@
 const data = JSON.parse(document.getElementById("data").textContent);
 const validation = data.validation || {};
 document.getElementById("subtitle").textContent =
-  (data.repository || "Repository") + ". Private symbols nothing else calls. " +
+  (data.repository || "Repository") + ". Declared packages and libraries nothing else references. " +
   "Deep review and validation are in the summary. Kept " + (validation.kept || 0) +
   ". Rejected " + (validation.rejected || 0) + ". Critical issues, with file and line, are on report.html.";
 renderUnused();
@@ -72,10 +72,10 @@ function renderUnused() {
   const removals = unused.removals || [];
   const held = unused.held || [];
   const outcomes = document.getElementById("unused-outcomes");
-  outcomes.appendChild(outcomeCard("Remove", removals.length, removals.length ? "Not called." : "None."));
-  outcomes.appendChild(outcomeCard("Leave in place", summary.held || 0, "Public or exported."));
+  outcomes.appendChild(outcomeCard("Remove", removals.length, removals.length ? "Declared, never referenced." : "None."));
+  outcomes.appendChild(outcomeCard("Leave in place", summary.held || 0, "Peer dependency or build backend."));
   const skipped = summary.skipped || 0;
-  outcomes.appendChild(outcomeCard("Already in use", summary.referenced || 0, "Called." + (skipped ? " " + skipped + " entry names kept." : "")));
+  outcomes.appendChild(outcomeCard("Already in use", summary.referenced || 0, "Imported, scripted, or configured." + (skipped ? " " + skipped + " platform package(s) skipped." : "")));
   const list = document.getElementById("unused-list");
   if (removals.length) addText(list, "h3", "Recommended removals");
   const grouped = new Map();
@@ -94,8 +94,8 @@ function renderUnused() {
   if (shownHeld.length) addText(list, "h3", "Not recommended for removal");
   shownHeld.forEach((item) => list.appendChild(answerCard(item)));
   const more = (summary.held || 0) - shownHeld.length;
-  if (more > 0) addText(list, "p", more + " more public symbols are counted above and left in the repository.");
-  if (summary.omitted) addText(list, "p", summary.omitted + " unused symbol(s) were omitted by a recorded exception.");
+  if (more > 0) addText(list, "p", more + " more packages are counted above and left in the repository.");
+  if (summary.omitted) addText(list, "p", summary.omitted + " unused package(s) were omitted by a recorded exception.");
 }
 
 function answerCard(item) {
@@ -103,7 +103,7 @@ function answerCard(item) {
   card.className = "unused-card";
   const summary = document.createElement("summary");
   const place = item.file ? item.file + ":" + (item.line || "") : "line " + (item.line || "");
-  summary.textContent = (item.name || "Symbol") + " · " + place;
+  summary.textContent = (item.name || "Package") + " · " + place;
   card.appendChild(summary);
   const body = document.createElement("div");
   body.className = "detail";

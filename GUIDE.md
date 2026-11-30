@@ -69,9 +69,9 @@ To keep the artifact and skip the comment, call the action with `comment: "false
 
 Read the summary before the HTML. Open the repository on GitHub and go to **Actions**. Open the **Attack paths** run, then the `exception-scan` job.
 
-- **Scan summary** is the step after the attack-path action and before **Post Checkout this repository**. It says what was found: critical, high, and medium path counts, findings that stayed, unused private symbols that can be removed, and the first path in one sentence. **Exceptions skipped** is the number of findings left out because a recorded exception matched them. The job summary panel shows the same text. `summary.md` in the artifact is that text.
+- **Scan summary** is the step after the attack-path action and before **Post Checkout this repository**. It says what was found: critical, high, and medium path counts, findings that stayed, unused packages that can be removed, and the first path in one sentence. **Exceptions skipped** is the number of findings left out because a recorded exception matched them. The job summary panel shows the same text. `summary.md` in the artifact is that text.
 - Download the `attack-path-report` artifact from **Exception scan and scan summary** for the detail. **Deep review & analysis for attack paths** uploads `attack-path-review` before exceptions are applied. **Validation of found paths** uploads `attack-path-validation`.
-- Open `report.html` for the ranked chains and unused code, `graph.html` for the graph, and `threat-model.html` for the grouped threat model. Open a finding for the file, the line, how an attacker can use it, and the exception record.
+- Open `report.html` for the ranked chains and unused packages, `graph.html` for the graph, and `threat-model.html` for the grouped threat model. Open a finding for the file, the line, how an attacker can use it, and the exception record.
 - Critical and high walks are also file annotations on the run. A recorded exception removes that one issue from the attack paths and from the threat model. The local learner holds back a learned name when it matches false positives this repository already accepted. A finding without a confirmed file, line, and evidence is not published.
 - If the run came from a pull request, the work queue is posted as one comment. Later runs update that comment. The comment is marked `<!-- pathfinder-attack-paths -->`. The comment is the queue. The scan summary is the count.
 
@@ -251,9 +251,9 @@ Select a hop to see the risk score of the highest chain that touches that compon
 
 Rule ids are the control IDs from the [OWASP Subtractive Hardening Top 10](https://github.com/OWASP/OWASP-Subtractive-Hardening-Top-10) baseline. APP rules are the Application Hardening Top 10. C rules are the CI/CD Pipeline Subtractive Hardening Top 10. S rules are the AWS Subtractive Hardening Top 10. D rules are the Datastore Subtractive Hardening Top 10. A rules are the AI Subtractive Hardening Top 10. U rules are the Universal Subtractive Security Laws, such as a wildcard IAM policy. The wording in the report is a short recommendation for that control ID. The upstream document is the standard.
 
-The header links to `graph.html`, `threat-model.html`, and the unused-code section.
+The header links to `graph.html`, `threat-model.html`, and the unused-package page.
 
-**Start here** is the action list. Each row is one change: a critical or high path, or a file that has unused symbols. Select a row to jump to that path or to the unused-code section. The path list leads with **Action** and the first recommendation.
+**Start here** is the action list. Each row is one change: a critical or high path, or a file that declares an unused package. Select a row to jump to that path or to the unused-package page. The path list leads with **Action** and the first recommendation.
 
 **Findings on this path** is one card per detection. File, rule, and line stay visible. Open a card for the record:
 
@@ -262,7 +262,7 @@ The header links to `graph.html`, `threat-model.html`, and the unused-code secti
 - DREAD, STRIDE, PASTA, the exception id, and the walk
 - **For the exception record**, the `pathfinder-exceptions.yml` snippet, Copy, and the inline `# pathfinder: false-positive:` mark
 
-**Unused code in this repository** groups removals by file. A private symbol is listed when no public function, import, decorator, or module-level call can reach it, including through other private helpers. Each card says what was found, how it affects the repository, how the scan knows, and the next step, with a few numbered source lines. Public symbols that nothing here calls are listed under **Leave in place** and are not recommended for deletion.
+**Unused packages in this repository** groups removals by manifest. A package or library is listed when it is declared and no import, script, workflow, Dockerfile, or tool config references it. Each card says what was found, how it affects the repository, how the scan knows, and the next step, with the declaration line. Peer dependencies are listed under **Leave in place** and are not recommended for deletion.
 
 **Show every component on a path** lists every component that sits on any chain. Select it again to return to the selected chain.
 
@@ -312,7 +312,7 @@ DREAD here uses the factors already on the walk. Damage follows asset value. Aff
 
 A local model under `.pathfinder/environment.json` learns identifier shapes this repository already confirmed and blends them into the next scan. Nothing is sent off the machine.
 
-The unused-code pass reads Python, JavaScript, TypeScript, Java, Go, C#, and PHP. It recommends deletion only for a private or unexported symbol that no live code can reach. A public or exported symbol stays. Lockfiles are skipped, as are `vendor`, `third_party`, `site-packages`, `.next`, `coverage`, and `bower_components`, in addition to the directories listed below.
+The unused-package pass reads Python, npm, Go, Rust, Java, Gradle, PHP, Ruby, Dart, and NuGet manifests. It recommends removal when a declared package or library is never imported, required, scripted, or configured. Peer dependencies and build backends stay. Lockfiles are skipped, as are `vendor`, `third_party`, `site-packages`, `.next`, `coverage`, and `bower_components`, in addition to the directories listed below.
 
 Directories named `.git`, `node_modules`, `venv`, `.venv`, `__pycache__`, `dist`, `build`, `out`, `data`, `.pathfinder`, and `.pytest_cache` are skipped. Files larger than 1 MB are skipped.
 
@@ -362,7 +362,7 @@ system(params[:cmd])
 
 The next run reads the committed file from the checkout and leaves that case out of the paths, the graph, and the threat groups. A blank reason does not suppress a finding. If the exceptions file is unreadable, the scan keeps every finding and reports the file error. An older `.pathfinder/exceptions.yml` in that repository is still read.
 
-The **Scan summary** step counts those cases as **Exceptions skipped**. In `threat-model.html`, open **Exceptions** to see the reason and who marked the case. The same record is already on every finding: open the card, copy the snippet, and fill in the reason. Unused-code removals use rule APP07.
+The **Scan summary** step counts those cases as **Exceptions skipped**. In `threat-model.html`, open **Exceptions** to see the reason and who marked the case. The same record is already on every finding: open the card, copy the snippet, and fill in the reason. Unused-package removals use rule APP07.
 
 ## 12. How do I ask whether one objective is reachable?
 
