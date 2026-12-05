@@ -163,7 +163,15 @@ def review_repository(target: Path) -> RepoModel:
     known = _announce(model, known)
     adapt_repository(model)
     _announce(model, known)
+    from pathfinder.unused import review_unused_surface
+
+    model.unused_review = review_unused_surface(model.nodes, model.edges, model.root)
+    surface = model.unused_review
     _say(f"Deep review recorded {len(model.observations)} observation(s).")
+    _say(
+        f"Deep review found {len(surface['code'])} unused function(s) and {len(surface['services'])} unused service(s). "
+        "Application code does not call them, so deleting them leaves that architecture unchanged."
+    )
     return model
 
 
@@ -197,6 +205,7 @@ def publish_model(model: RepoModel) -> dict:
             "removals": [],
             "closures": [],
             "code": [],
+            "services": [],
             "held": [],
             "held_omitted": 0,
         }
@@ -212,6 +221,8 @@ def publish_model(model: RepoModel) -> dict:
         packaged.get("nodes") or [],
         packaged.get("observations") or [],
         model.root,
+        packaged.get("edges") or [],
+        getattr(model, "unused_review", None),
     )
     attach_reviews(packaged)
     return attach_search(packaged)
@@ -229,6 +240,7 @@ def save_state(model: RepoModel, path: Path) -> None:
         "adaptation": getattr(model, "adaptation", None),
         "suppressed": list(getattr(model, "suppressed", []) or []),
         "baseline_validation": getattr(model, "baseline_validation", None),
+        "unused_review": getattr(model, "unused_review", None),
     }
     path.write_text(json.dumps(payload), encoding="utf-8")
 
@@ -251,6 +263,7 @@ def load_state(target: Path, path: Path) -> RepoModel:
     model.adaptation = payload.get("adaptation")
     model.suppressed = payload.get("suppressed") or []
     model.baseline_validation = payload.get("baseline_validation")
+    model.unused_review = payload.get("unused_review")
     return model
 
 

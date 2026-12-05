@@ -40,6 +40,7 @@ def runtime_summary(result: dict) -> str:
     removals = int(((result.get("unused") or {}).get("summary") or {}).get("removals") or 0)
     closures = int(((result.get("unused") or {}).get("summary") or {}).get("closures") or 0)
     code = int(((result.get("unused") or {}).get("summary") or {}).get("code") or 0)
+    services = int(((result.get("unused") or {}).get("summary") or {}).get("services") or 0)
     skipped = _exceptions_skipped(result)
     lines = ["## Attack path summary", ""]
     lines.extend(["Critical issues", ""])
@@ -56,7 +57,7 @@ def runtime_summary(result: dict) -> str:
         f"{findings} finding(s) stayed in the report. "
         f"{removals} unused package(s) can be removed. "
         f"{closures} called package(s) can be removed to close a hole. "
-        f"{code} unused function(s) can be deleted."
+        f"{code} unused function(s) and {services} unused service(s) can be deleted."
     )
     lines.append("")
     lines.append(f"Exceptions skipped: {skipped}")
@@ -256,11 +257,12 @@ def _unused_lines(result: dict) -> list[str]:
     removals = list(unused.get("removals") or [])
     closures = list(unused.get("closures") or [])
     code = list(unused.get("code") or [])
+    services = list(unused.get("services") or [])
     held = int(summary.get("held") or 0)
     lines = ["### Unused packages", ""]
     lines.append(
         f"{len(removals)} unused. {len(closures)} called package(s) close a hole. "
-        f"{len(code)} unused function(s) can be deleted. {held} left in place."
+        f"{len(code)} unused function(s) and {len(services)} unused service(s) can be deleted. {held} left in place."
     )
     lines.append("")
     if closures:
@@ -270,6 +272,14 @@ def _unused_lines(result: dict) -> list[str]:
         extra = len(closures) - 12
         if extra > 0:
             lines.append(f"- {extra} more called package(s) are in unused.html.")
+            lines.append("")
+    if services:
+        lines.append("Unused services application code does not call:")
+        lines.append("")
+        lines.extend(_unused_items(services[:12]))
+        extra = len(services) - 12
+        if extra > 0:
+            lines.append(f"- {extra} more unused service(s) are in unused.html.")
             lines.append("")
     if code:
         lines.append("Unused code recommended for deletion:")

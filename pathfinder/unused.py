@@ -239,12 +239,26 @@ def find_unused(root: Path) -> dict:
     }
 
 
-def add_unused_components(unused: dict, nodes: list[dict], observations: list[dict], root: Path) -> dict:
-    """Attach called-package closures and unused code linked to those packages."""
+def add_unused_components(
+    unused: dict,
+    nodes: list[dict],
+    observations: list[dict],
+    root: Path,
+    edges: list[dict] | None = None,
+    review: dict | None = None,
+) -> dict:
+    """Attach called-package closures and unused code that application code does not call."""
     referenced = list(unused.pop("referenced_packages", []) or [])
     texts = {rel: text for rel, text in _files(root)}
-    code = _unused_code(nodes or [], texts)
+    if review and "code" in review and "services" in review:
+        code = list(review.get("code") or [])
+        services = list(review.get("services") or [])
+    else:
+        surface = review_unused_surface(nodes or [], edges or [], root, texts)
+        code = surface["code"]
+        services = surface["services"]
     _suppress(root, code)
+    _suppress(root, services)
     linked = _link_packages(referenced, code, texts)
     closures = _closures(referenced, observations, root)
     _harden_closures(closures, code)
@@ -261,10 +275,12 @@ def add_unused_components(unused: dict, nodes: list[dict], observations: list[di
     unused["removals"] = removals
     unused["closures"] = closures
     unused["code"] = code
+    unused["services"] = services
     summary = unused.setdefault("summary", {})
     summary["removals"] = len(removals)
     summary["closures"] = len(closures)
     summary["code"] = len(code)
+    summary["services"] = len(services)
     if dropped:
         summary["omitted"] = int(summary.get("omitted") or 0) + dropped
     kept = {(item.get("name"), item.get("file"), item.get("line")) for item in removals}
@@ -273,13 +289,36 @@ def add_unused_components(unused: dict, nodes: list[dict], observations: list[di
     return unused
 
 
-def _unused_code(nodes: list[dict], texts: dict[str, str]) -> list[dict]:
-    """Python functions nothing calls and nothing else names."""
+def review_unused_surface(nodes, edges: list[dict], root: Path, texts: dict[str, str] | None = None) -> dict:
+    """Unused functions and services that application code does not call.
+
+    A name stays when any route, module-level call, or other application
+    function reaches it. Calls that exist only between unused functions do
+    not keep them, because deleting that whole set leaves application code
+    unchanged.
+    """
+    if texts is None:
+        texts = {rel: text for rel, text in _files(Path(root))}
+    candidates = _surface_candidates(_node_list(nodes), texts)
+    kept = _drop_application_use(candidates, edges or [], texts)
+    code = []
+    for item in kept:
+        rows = texts.get(item["file"], "").splitlines()
+        code.append(_code_record(item["node"], item["name"], item["file"], item["line"], rows, item["start"], item["end"]))
+    services = _unused_services(kept, _node_list(nodes), texts)
+    return {"code": code, "services": services}
+
+
+def _node_list(nodes) -> list[dict]:
+    if isinstance(nodes, dict):
+        return list(nodes.values())
+    return list(nodes or [])
+
+
+def _surface_candidates(nodes: list[dict], texts: dict[str, str]) -> list[dict]:
     found = []
     for node in nodes:
-        if str(node.get("language") or "").lower() != "python" or node.get("kind") != "function":
-            continue
-        if int(node.get("incoming") or 0) > 0 or node.get("receives"):
+        if node.get("kind") != "function" or node.get("receives"):
             continue
         file = str(node.get("file") or "").replace("\\", "/")
         name = str(node.get("name") or "")
@@ -287,16 +326,145 @@ def _unused_code(nodes: list[dict], texts: dict[str, str]) -> list[dict]:
         if not file or not name or line < 1 or not _code_name_ok(name) or _test_file(file):
             continue
         rows = texts.get(file, "").splitlines()
-        if line > len(rows) or not re.match(r"^(?:async\s+)?def\s+", rows[line - 1].strip()):
+        if line > len(rows) or not _defines(rows[line - 1], name):
             continue
         start, end = _span(rows, line)
         if _entry_decorator(rows, start, line):
             continue
-        if _name_used(name, texts, {file: [(start, end)]}):
-            continue
-        found.append(_code_record(node, name, file, line, rows, start, end))
-    found.sort(key=lambda item: (item["file"], item["line"], item["name"]))
+        found.append(
+            {
+                "id": node.get("id"),
+                "node": node,
+                "name": name,
+                "file": file,
+                "line": line,
+                "start": start,
+                "end": end,
+            }
+        )
     return found
+
+
+def _defines(line: str, name: str) -> bool:
+    if not re.search(rf"\b{re.escape(name)}\b", line):
+        return False
+    return re.search(r"\b(?:def|function|func|fn|fun|sub|proc|procedure)\b", line) is not None
+
+
+def _drop_application_use(candidates: list[dict], edges: list[dict], texts: dict[str, str]) -> list[dict]:
+    kept = list(candidates)
+    while True:
+        used = _targeted_from_outside(kept, edges)
+        spans: dict[str, list[tuple[int, int]]] = {}
+        for item in kept:
+            if item["id"] in used:
+                continue
+            spans.setdefault(item["file"], []).append((item["start"], item["end"]))
+        corpus = _application_corpus(texts, spans)
+        nxt = []
+        for item in kept:
+            if item["id"] in used or _hit(item["name"], corpus):
+                continue
+            nxt.append(item)
+        if len(nxt) == len(kept):
+            return nxt
+        kept = nxt
+
+
+def _targeted_from_outside(candidates: list[dict], edges: list[dict]) -> set:
+    inside = {item["id"] for item in candidates if item.get("id")}
+    used = set()
+    for edge in edges:
+        if edge.get("kind") not in {"CALLS", "ROUTES_TO", "INVOKES"}:
+            continue
+        target = edge.get("target")
+        source = edge.get("source")
+        if target in inside and source not in inside:
+            used.add(target)
+    return used
+
+
+def _application_corpus(texts: dict[str, str], spans: dict[str, list[tuple[int, int]]]) -> str:
+    parts = []
+    for rel, text in texts.items():
+        covered = spans.get(rel) or []
+        kept = []
+        for number, raw in enumerate(text.splitlines(), 1):
+            if any(start <= number <= end for start, end in covered):
+                continue
+            kept.append(raw)
+        parts.append("\n".join(kept))
+    return "\n".join(parts).lower()
+
+
+def _unused_services(kept: list[dict], nodes: list[dict], texts: dict[str, str]) -> list[dict]:
+    by_file: dict[str, list[dict]] = {}
+    for item in kept:
+        by_file.setdefault(item["file"], []).append(item)
+    functions: dict[str, list[dict]] = {}
+    for node in nodes:
+        if node.get("kind") != "function":
+            continue
+        file = str(node.get("file") or "").replace("\\", "/")
+        functions.setdefault(file, []).append(node)
+    services = []
+    for file, items in sorted(by_file.items()):
+        present = functions.get(file) or []
+        kept_ids = {item["id"] for item in items}
+        if not present or any(node.get("id") not in kept_ids for node in present):
+            continue
+        stem = Path(file).stem
+        if len(stem) < 4 or not _code_name_ok(stem):
+            continue
+        spans = {file: [(item["start"], item["end"]) for item in items]}
+        corpus = _application_corpus(texts, spans)
+        if _hit(stem, corpus):
+            continue
+        services.append(_service_record(file, items, texts))
+    return services
+
+
+def _service_record(file: str, items: list[dict], texts: dict[str, str]) -> dict:
+    items = sorted(items, key=lambda item: (item["line"], item["name"]))
+    first = items[0]
+    names = ", ".join(item["name"] for item in items)
+    rows = texts.get(file, "").splitlines()
+    evidence = rows[first["line"] - 1].strip() if 0 < first["line"] <= len(rows) else first["name"]
+    stem = Path(file).stem
+    language = str((first["node"].get("language") or "code")).capitalize()
+    record = {
+        "outcome": "delete",
+        "rule": "APP07",
+        "name": stem,
+        "kind": "unused service",
+        "language": language,
+        "file": file,
+        "line": first["line"],
+        "title": f"Unused service {stem}",
+        "evidence": evidence,
+        "functions": [{"name": item["name"], "file": file, "line": item["line"]} for item in items],
+        "what": (
+            f"{language} service {stem} at {file} is not called by application code. "
+            f"Its functions are {names}."
+        ),
+        "effect": (
+            "Deleting this service does not change the application code that still runs. "
+            "No route, import, or other application function names it."
+        ),
+        "next": f"Delete {file}.",
+        "why": f"Application code does not call {names}, and it does not name {stem}.",
+        "window": _window(rows, first["line"]),
+        "depth": "unused service",
+        "confidence": "near 100%",
+        "priority": 0,
+        "database": _database("CWE-561"),
+        "architecture": (
+            f"Deleting {stem} does not change the architecture of the application code that still runs. "
+            "Nothing in that code depends on this service."
+        ),
+    }
+    record["fingerprint"] = fingerprint("APP07", file, evidence)
+    return record
 
 
 def _code_name_ok(name: str) -> bool:
@@ -367,18 +535,18 @@ def _code_record(node: dict, name: str, file: str, line: int, rows: list[str], s
         "title": f"Unused code {name}",
         "evidence": evidence,
         "packages": [],
-        "what": f"Python function {name} at {file}:{line} is never called.",
-        "effect": "Deleting it does not change the code that still runs.",
+        "what": f"Python function {name} at {file}:{line} is not called by application code.",
+        "effect": "Deleting it does not change the application code that still runs.",
         "next": f"Delete {name} at {file}:{line}.",
-        "why": f"No route, call, or other reference names {name}.",
+        "why": f"No application route, module-level call, or other application function names {name}.",
         "window": _window(rows, line),
         "depth": "unused code",
         "confidence": "near 100%",
         "priority": 0,
         "database": _database("CWE-561"),
         "architecture": (
-            f"Deleting {name} does not change the architecture of the code that still runs. "
-            "Nothing calls it."
+            f"Deleting {name} does not change the architecture of the application code that still runs. "
+            "Nothing in that code calls it."
         ),
         "qual": str((node.get("properties") or {}).get("qual") or name),
     }

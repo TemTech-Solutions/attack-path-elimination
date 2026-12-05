@@ -819,10 +819,26 @@ def test_called_dependency_is_removed_to_close_the_hole(tmp_path: Path):
         "    os.system(cmd)\n"
         "    return yaml.load(document)\n"
         "\n"
-        "def unused_render(value):\n"
-        "    return onlycode.render(value)\n"
+        "def helper_used(value):\n"
+        "    return value\n"
         "\n"
-        "run('ls', 'a: 1')\n",
+        "def unused_render(value):\n"
+        "    return onlycode.render(unused_helper(value))\n"
+        "\n"
+        "def unused_helper(value):\n"
+        "    return value\n"
+        "\n"
+        "run('ls', 'a: 1')\n"
+        "helper_used(1)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "services").mkdir()
+    (tmp_path / "services" / "legacy_tools.py").write_text(
+        "def legacy_render(value):\n"
+        "    return legacy_format(value)\n"
+        "\n"
+        "def legacy_format(value):\n"
+        "    return value\n",
         encoding="utf-8",
     )
     result = analyze(tmp_path)
@@ -838,7 +854,16 @@ def test_called_dependency_is_removed_to_close_the_hole(tmp_path: Path):
     assert "flask" not in closed
     assert "abandoned-lib" not in closed
     assert "unused_render" in code
+    assert "unused_helper" in code
+    assert "legacy_render" in code
+    assert "legacy_format" in code
     assert "run" not in code
+    assert "helper_used" not in code
+    services = {item["name"] for item in result["unused"]["services"]}
+    assert "legacy_tools" in services
+    assert "app" not in services
+    service = next(item for item in result["unused"]["services"] if item["name"] == "legacy_tools")
+    assert "application code" in service["why"].lower() or "Application code" in service["why"]
     linked = next(item for item in result["unused"]["removals"] if item["name"] == "onlycode")
     assert linked["code"][0]["name"] == "unused_render"
     assert "code that still runs" in linked["architecture"]
