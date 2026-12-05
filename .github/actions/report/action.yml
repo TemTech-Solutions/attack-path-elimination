@@ -112,18 +112,6 @@ runs:
         path: ${{ inputs.out }}
         if-no-files-found: error
 
-    - name: Write the scan summary
-      if: steps.analyze.outcome == 'success' || steps.analyze.outcome == 'failure'
-      shell: bash
-      run: |
-        if [ -f "${{ inputs.out }}/summary.md" ]; then
-          cat "${{ inputs.out }}/summary.md" >> "$GITHUB_STEP_SUMMARY"
-        else
-          echo "## Attack paths" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          cat "${{ inputs.out }}/pr-comment.md" >> "$GITHUB_STEP_SUMMARY"
-        fi
-
     - name: Comment on the pull request
       if: ${{ (steps.analyze.outcome == 'success' || steps.analyze.outcome == 'failure') && inputs.comment == 'true' && github.event_name == 'pull_request' }}
       continue-on-error: true

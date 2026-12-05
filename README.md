@@ -23,7 +23,7 @@ Every scan writes three HTML views of the same snapshot, plus the text a pipelin
 | `graph.html` | If I select this issue, what is the walk, the diagnosis, and the next change? |
 | `threat-model.html` | How does the same snapshot read by severity, reachability, exploitability, STRIDE, DREAD, or PASTA? |
 
-A GitHub Actions run writes `summary.md` into the job log after the attack-path step and before checkout's post step. The same text is the job summary. On a pull request the action still updates one comment with the longer work queue. The `attack-path-report` artifact holds the HTML. A GitLab job and an Azure DevOps pipeline print that summary and publish the same files. A local run writes them under `--out`.
+A GitHub Actions run writes `summary.md` into the job log after the attack-path step and before checkout's post step. The run summary page shows annotations and artifacts. On a pull request the action still updates one comment with the longer work queue. The `attack-path-report` artifact holds the HTML. A GitLab job and an Azure DevOps pipeline print that summary and publish the same files. A local run writes them under `--out`.
 
 Read the summary first. It counts critical, high, and medium paths, the findings that stayed, unused packages that can be removed, and the exceptions that were skipped. The HTML pages are where a finding opens into the file, the line, how an attacker can use it, and the exception record.
 
@@ -156,7 +156,7 @@ The calling workflow needs `contents: read` and, if pull-request comments are le
 | `max_critical` | empty | Fail the job when critical paths exceed this count. The exception-scan job sets `0`. Empty reports only |
 | `max_high` | empty | Fail the job when high paths exceed this count. Empty reports only |
 
-Open **Actions**, then the **Attack paths** run. Read the **Scan summary** step on the `exception-scan` job. It is the high-level result: path counts, findings kept, unused packages, and exceptions skipped. The job summary panel shows the same text. Critical and high walks are also file annotations on that run. Download `attack-path-report` for the HTML.
+Open **Actions**, then the **Attack paths** run. Read the **Scan summary** step on the `exception-scan` job. It is the high-level result: path counts, findings kept, unused packages, and exceptions skipped. The run summary page shows the file annotations and the artifacts. Download `attack-path-report` for the HTML.
 
 There is also a local installer: `python -m pathfinder install path\to\repository-to-scan` writes the same GitHub workflow. `--platform gitlab` writes the GitLab include. `--platform azure` writes the Azure DevOps pipeline. GitLab and Azure fail the job on the same rule: critical paths left after the exception scan.
 

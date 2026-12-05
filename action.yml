@@ -127,14 +127,6 @@ runs:
         path: ${{ inputs.out }}
         if-no-files-found: error
 
-    - name: Record this job
-      if: always() && (inputs.phase == 'review' || inputs.phase == 'validate') && (steps.review.outcome == 'success' || steps.review.outcome == 'failure' || steps.validate.outcome == 'success' || steps.validate.outcome == 'failure')
-      shell: bash
-      run: |
-        if [ -f "${{ inputs.out }}/phase-record.md" ]; then
-          cat "${{ inputs.out }}/phase-record.md" >> "$GITHUB_STEP_SUMMARY"
-        fi
-
     - name: Comment on the pull request
       if: ${{ (steps.report.outcome == 'success' || steps.report.outcome == 'failure') && inputs.comment == 'true' && github.event_name == 'pull_request' }}
       continue-on-error: true
