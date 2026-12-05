@@ -15,7 +15,7 @@ stages:
   before_script:
     - git init "$CI_PROJECT_DIR/.pathfinder-tool"
     - git -C "$CI_PROJECT_DIR/.pathfinder-tool" remote add origin https://github.com/TemTech-Solutions/attack-path-elimination.git
-    - git -C "$CI_PROJECT_DIR/.pathfinder-tool" fetch --depth 1 origin 27aa41c1801a0e9a8a7390e42609ac388a0a08fd
+    - git -C "$CI_PROJECT_DIR/.pathfinder-tool" fetch --depth 1 origin e849f54ad243f31d929ffa3fce46145b65dc9489
     - git -C "$CI_PROJECT_DIR/.pathfinder-tool" checkout --detach FETCH_HEAD
     - python -m pip install --upgrade pip
     - python -m pip install -r "$CI_PROJECT_DIR/.pathfinder-tool/requirements.txt"
