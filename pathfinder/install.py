@@ -14,7 +14,7 @@ from pathlib import Path
 PUBLIC_SLUG = "TemTech-Solutions/attack-path-elimination"
 # Full commit of the action consumers run. A branch name or moving tag is not a pin.
 # .github/workflows/pin-action.yml rewrites this on each push to main.
-PUBLIC_REF = "2175b3fcbf26d39d83b5547986a75a95786fdbe5"
+PUBLIC_REF = "27aa41c1801a0e9a8a7390e42609ac388a0a08fd"
 CHECKOUT_REF = "11d5960a326750d5838078e36cf38b85af677262"  # actions/checkout v4.4.0
 DOWNLOAD_REF = "37930b1c2abaa49bbe596cd826c3c89aef350131"  # actions/download-artifact v7.0.0
 PUBLIC_URL = f"https://github.com/{PUBLIC_SLUG}"
@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Deep review & analysis for attack paths
-        uses: TemTech-Solutions/attack-path-elimination/.github/actions/review@2175b3fcbf26d39d83b5547986a75a95786fdbe5
+        uses: TemTech-Solutions/attack-path-elimination/.github/actions/review@27aa41c1801a0e9a8a7390e42609ac388a0a08fd
         with:
           phase: review
           artifact: attack-path-review
@@ -92,7 +92,7 @@ jobs:
           path: attack-paths-report
 
       - name: Validation of found paths
-        uses: TemTech-Solutions/attack-path-elimination/.github/actions/validate@2175b3fcbf26d39d83b5547986a75a95786fdbe5
+        uses: TemTech-Solutions/attack-path-elimination/.github/actions/validate@27aa41c1801a0e9a8a7390e42609ac388a0a08fd
         with:
           phase: validate
           artifact: attack-path-validation
@@ -112,7 +112,7 @@ jobs:
           path: attack-paths-report
 
       - name: Exception scan and scan summary
-        uses: TemTech-Solutions/attack-path-elimination/.github/actions/report@2175b3fcbf26d39d83b5547986a75a95786fdbe5
+        uses: TemTech-Solutions/attack-path-elimination/.github/actions/report@27aa41c1801a0e9a8a7390e42609ac388a0a08fd
         with:
           phase: report
           exception_scan: "true"

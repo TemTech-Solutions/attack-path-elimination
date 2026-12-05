@@ -33,7 +33,7 @@ jobs:
       TOOL="$(Agent.TempDirectory)/pathfinder-tool"
       git init "$TOOL"
       git -C "$TOOL" remote add origin https://github.com/TemTech-Solutions/attack-path-elimination.git
-      git -C "$TOOL" fetch --depth 1 origin 2175b3fcbf26d39d83b5547986a75a95786fdbe5
+      git -C "$TOOL" fetch --depth 1 origin 27aa41c1801a0e9a8a7390e42609ac388a0a08fd
       git -C "$TOOL" checkout --detach FETCH_HEAD
       python -m pip install --upgrade pip
       python -m pip install -r "$TOOL/requirements.txt"
@@ -72,7 +72,7 @@ jobs:
       TOOL="$(Agent.TempDirectory)/pathfinder-tool"
       git init "$TOOL"
       git -C "$TOOL" remote add origin https://github.com/TemTech-Solutions/attack-path-elimination.git
-      git -C "$TOOL" fetch --depth 1 origin 2175b3fcbf26d39d83b5547986a75a95786fdbe5
+      git -C "$TOOL" fetch --depth 1 origin 27aa41c1801a0e9a8a7390e42609ac388a0a08fd
       git -C "$TOOL" checkout --detach FETCH_HEAD
       python -m pip install --upgrade pip
       python -m pip install -r "$TOOL/requirements.txt"
@@ -111,7 +111,7 @@ jobs:
       TOOL="$(Agent.TempDirectory)/pathfinder-tool"
       git init "$TOOL"
       git -C "$TOOL" remote add origin https://github.com/TemTech-Solutions/attack-path-elimination.git
-      git -C "$TOOL" fetch --depth 1 origin 2175b3fcbf26d39d83b5547986a75a95786fdbe5
+      git -C "$TOOL" fetch --depth 1 origin 27aa41c1801a0e9a8a7390e42609ac388a0a08fd
       git -C "$TOOL" checkout --detach FETCH_HEAD
       python -m pip install --upgrade pip
       python -m pip install -r "$TOOL/requirements.txt"
