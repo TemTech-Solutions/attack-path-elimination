@@ -805,6 +805,77 @@ def test_unused_packages_are_recommended_for_removal(tmp_path: Path):
     assert "left-pad" in names
 
 
+def test_called_dependency_is_removed_to_close_the_hole(tmp_path: Path):
+    (tmp_path / "requirements.txt").write_text(
+        "flask\nPyYAML\nabandoned-lib\nonlycode\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "app.py").write_text(
+        "import flask\n"
+        "import yaml\n"
+        "import os\n"
+        "\n"
+        "def run(cmd, document):\n"
+        "    os.system(cmd)\n"
+        "    return yaml.load(document)\n"
+        "\n"
+        "def unused_render(value):\n"
+        "    return onlycode.render(value)\n"
+        "\n"
+        "run('ls', 'a: 1')\n",
+        encoding="utf-8",
+    )
+    result = analyze(tmp_path)
+    removals = {item["name"] for item in result["unused"]["removals"]}
+    closures = [item for item in result["unused"]["closures"]]
+    closed = {item["name"] for item in closures}
+    code = {item["name"] for item in result["unused"]["code"]}
+    assert "abandoned-lib" in removals
+    assert "onlycode" in removals
+    assert "flask" not in removals
+    assert "PyYAML" not in removals
+    assert "PyYAML" in closed
+    assert "flask" not in closed
+    assert "abandoned-lib" not in closed
+    assert "unused_render" in code
+    assert "run" not in code
+    linked = next(item for item in result["unused"]["removals"] if item["name"] == "onlycode")
+    assert linked["code"][0]["name"] == "unused_render"
+    assert "code that still runs" in linked["architecture"]
+    dead = next(item for item in result["unused"]["code"] if item["name"] == "unused_render")
+    assert "onlycode" in dead["what"]
+    assert dead["rule"] == "APP07"
+    hole = next(item for item in closures if item["name"] == "PyYAML")
+    assert hole["outcome"] == "close"
+    assert hole["rule"] == "APP05"
+    assert "yaml.load" in hole["evidence"]
+    assert "requirements.txt" in hole["next"]
+    assert "Delete the call" in hole["next"]
+    assert result["unused"]["summary"]["closures"] == len(closures)
+    page = render_unused_html(result)
+    assert "Close a hole" in page
+    assert "Remove a called dependency to close the hole" in page
+    assert "Unused code recommended for deletion" in page
+    assert "unused_render" in page
+    assert "PyYAML" in page
+    comment = pr_comment(result)
+    assert "called package(s) close a hole" in comment
+    assert "PyYAML" in comment
+    (tmp_path / "pathfinder-exceptions.yml").write_text(
+        "version: 1\n"
+        "exceptions:\n"
+        "  - file: app.py\n"
+        f"    rule: APP05\n"
+        f"    line: {hole['line']}\n"
+        "    evidence: yaml.load(document)\n"
+        "    reason: Loader is wrapped before this call runs\n",
+        encoding="utf-8",
+    )
+    second = analyze(tmp_path)
+    assert "PyYAML" not in {item["name"] for item in second["unused"]["closures"]}
+    assert "abandoned-lib" in {item["name"] for item in second["unused"]["removals"]}
+
+
 def test_runtime_validation_drops_unconfirmed_findings():
     from pathfinder.exceptions import validate_published
 

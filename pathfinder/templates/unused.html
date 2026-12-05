@@ -61,7 +61,7 @@
 const data = JSON.parse(document.getElementById("data").textContent);
 const validation = data.validation || {};
 document.getElementById("subtitle").textContent =
-  (data.repository || "Repository") + ". Declared packages and libraries nothing else references. " +
+  (data.repository || "Repository") + ". Declared packages nothing else references, and called packages whose call is a finding. " +
   "Deep review and validation are in the summary. Kept " + (validation.kept || 0) +
   ". Rejected " + (validation.rejected || 0) + ". Critical issues, with file and line, are on report.html.";
 renderUnused();
@@ -70,32 +70,44 @@ function renderUnused() {
   const unused = data.unused || {};
   const summary = unused.summary || {};
   const removals = unused.removals || [];
+  const closures = unused.closures || [];
+  const code = unused.code || [];
   const held = unused.held || [];
   const outcomes = document.getElementById("unused-outcomes");
+  outcomes.appendChild(outcomeCard("Unused code", code.length, code.length ? "Never called. Safe to delete." : "None."));
+  outcomes.appendChild(outcomeCard("Close a hole", closures.length, closures.length ? "Declared, called, and that call is a finding." : "None."));
   outcomes.appendChild(outcomeCard("Remove", removals.length, removals.length ? "Declared, never referenced." : "None."));
   outcomes.appendChild(outcomeCard("Leave in place", summary.held || 0, "Peer dependency or build backend."));
   const skipped = summary.skipped || 0;
   outcomes.appendChild(outcomeCard("Already in use", summary.referenced || 0, "Imported, scripted, or configured." + (skipped ? " " + skipped + " platform package(s) skipped." : "")));
   const list = document.getElementById("unused-list");
+  if (code.length) addText(list, "h3", "Unused code recommended for deletion");
+  groupRemovals(list, code);
+  if (closures.length) addText(list, "h3", "Remove a called dependency to close the hole");
+  groupRemovals(list, closures);
   if (removals.length) addText(list, "h3", "Recommended removals");
-  const grouped = new Map();
-  removals.forEach((item) => {
-    const file = item.file || "(unknown file)";
-    if (!grouped.has(file)) grouped.set(file, []);
-    grouped.get(file).push(item);
-  });
-  grouped.forEach((items, file) => {
-    const group = document.createElement("section");
-    addText(group, "h3", file + " · " + items.length + (items.length === 1 ? " removal" : " removals"));
-    items.forEach((item) => group.appendChild(answerCard(item)));
-    list.appendChild(group);
-  });
+  groupRemovals(list, removals);
   const shownHeld = held.slice(0, 12);
   if (shownHeld.length) addText(list, "h3", "Not recommended for removal");
   shownHeld.forEach((item) => list.appendChild(answerCard(item)));
   const more = (summary.held || 0) - shownHeld.length;
   if (more > 0) addText(list, "p", more + " more packages are counted above and left in the repository.");
   if (summary.omitted) addText(list, "p", summary.omitted + " unused package(s) were omitted by a recorded exception.");
+}
+
+function groupRemovals(list, items) {
+  const grouped = new Map();
+  items.forEach((item) => {
+    const file = item.manifest || item.file || "(unknown file)";
+    if (!grouped.has(file)) grouped.set(file, []);
+    grouped.get(file).push(item);
+  });
+  grouped.forEach((groupItems, file) => {
+    const group = document.createElement("section");
+    addText(group, "h3", file + " · " + groupItems.length + (groupItems.length === 1 ? " removal" : " removals"));
+    groupItems.forEach((item) => group.appendChild(answerCard(item)));
+    list.appendChild(group);
+  });
 }
 
 function answerCard(item) {

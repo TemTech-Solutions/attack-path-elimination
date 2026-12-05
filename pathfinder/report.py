@@ -38,6 +38,8 @@ def runtime_summary(result: dict) -> str:
     medium = sum(1 for path in paths if path.get("band") == "Medium")
     findings = scorecard.get("findings", len(result.get("findings") or []))
     removals = int(((result.get("unused") or {}).get("summary") or {}).get("removals") or 0)
+    closures = int(((result.get("unused") or {}).get("summary") or {}).get("closures") or 0)
+    code = int(((result.get("unused") or {}).get("summary") or {}).get("code") or 0)
     skipped = _exceptions_skipped(result)
     lines = ["## Attack path summary", ""]
     lines.extend(["Critical issues", ""])
@@ -52,7 +54,9 @@ def runtime_summary(result: dict) -> str:
     lines.append(
         f"{len(critical)} critical path(s), {len(high)} high path(s), and {medium} medium path(s). "
         f"{findings} finding(s) stayed in the report. "
-        f"{removals} unused package(s) can be removed."
+        f"{removals} unused package(s) can be removed. "
+        f"{closures} called package(s) can be removed to close a hole. "
+        f"{code} unused function(s) can be deleted."
     )
     lines.append("")
     lines.append(f"Exceptions skipped: {skipped}")
@@ -250,13 +254,43 @@ def _unused_lines(result: dict) -> list[str]:
     unused = result.get("unused") or {}
     summary = unused.get("summary") or {}
     removals = list(unused.get("removals") or [])
+    closures = list(unused.get("closures") or [])
+    code = list(unused.get("code") or [])
     held = int(summary.get("held") or 0)
     lines = ["### Unused packages", ""]
-    lines.append(f"{len(removals)} unused. {held} left in place.")
+    lines.append(
+        f"{len(removals)} unused. {len(closures)} called package(s) close a hole. "
+        f"{len(code)} unused function(s) can be deleted. {held} left in place."
+    )
     lines.append("")
-    if not removals:
-        return lines
-    for item in removals[:12]:
+    if closures:
+        lines.append("Called dependencies whose removal closes a hole:")
+        lines.append("")
+        lines.extend(_unused_items(closures[:12]))
+        extra = len(closures) - 12
+        if extra > 0:
+            lines.append(f"- {extra} more called package(s) are in unused.html.")
+            lines.append("")
+    if code:
+        lines.append("Unused code recommended for deletion:")
+        lines.append("")
+        lines.extend(_unused_items(code[:12]))
+        extra = len(code) - 12
+        if extra > 0:
+            lines.append(f"- {extra} more unused function(s) are in unused.html.")
+            lines.append("")
+    if removals:
+        lines.extend(_unused_items(removals[:12]))
+        extra = len(removals) - 12
+        if extra > 0:
+            lines.append(f"- {extra} more removal(s) are in report.html.")
+        lines.append("")
+    return lines
+
+
+def _unused_items(items: list[dict]) -> list[str]:
+    lines = []
+    for item in items:
         place = f"`{item.get('file')}:{item.get('line')}`"
         lines.append(f"- **{item.get('name')}** {place}")
         lines.append(f"  - What was found: {item.get('what')}")
@@ -267,10 +301,6 @@ def _unused_lines(result: dict) -> list[str]:
             lines.append(f"  - Architecture: {item.get('architecture')}")
         if item.get("database"):
             lines.append(f"  - Database: {item.get('database')}")
-    extra = len(removals) - 12
-    if extra > 0:
-        lines.append(f"- {extra} more removal(s) are in report.html.")
-    lines.append("")
     return lines
 
 

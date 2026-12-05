@@ -3,6 +3,14 @@
 A removal is recommended when a manifest declares a package or library and
 that name is never imported, required, scripted, or configured anywhere else
 in the repository. Peer dependencies and build backends stay.
+
+A closure is recommended when a declared package is called and that call is
+a finding. Removing the package and the call takes the hole out of the product.
+
+Unused Python functions that nothing calls are recommended for deletion.
+When one of those functions is the only code that calls a package, the
+package is recommended for removal with that function. The code that still
+runs keeps the same architecture.
 """
 
 from __future__ import annotations
@@ -33,6 +41,12 @@ LOCKFILES = {
 }
 DEV_EXTRAS = {"dev", "test", "tests", "testing", "lint", "docs", "doc", "type", "types"}
 SKIP_NAMES = {"python", "php", "node", "ruby", "java", "sdk"}
+CALL_RULES = {"APP03", "APP05", "APP08", "APP09"}
+CODE_SKIP = {"main", "setup", "teardown", "setup_method", "teardown_method", "setup_class", "teardown_class"}
+ENTRY_DECORATOR = re.compile(
+    r"@(?:\w+\.)*(?:route|get|post|put|delete|patch|task|command|listener|job)\b",
+    re.I,
+)
 JSON_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 COMPOSER_SECTIONS = ("require", "require-dev")
 GRADLE_DEP = re.compile(
@@ -179,10 +193,13 @@ def find_unused(root: Path) -> dict:
             referenced_ids.add(id(item))
     removals = []
     held = []
+    referenced_packages = []
     referenced = 0
     for item in declared:
         if id(item) in referenced_ids:
             referenced += 1
+            if not item.hold and item.kind != "peer package":
+                referenced_packages.append(_referenced_package(item))
             continue
         if item.hold or item.kind == "peer package":
             held.append(_held(item))
@@ -197,6 +214,7 @@ def find_unused(root: Path) -> dict:
         "symbols": len(declared),
         "packages": len(declared),
         "removals": len(removals),
+        "closures": 0,
         "held": len(held),
         "referenced": referenced,
         "skipped": skipped,
@@ -205,15 +223,361 @@ def find_unused(root: Path) -> dict:
         "depth": (
             "Declared packages and libraries are compared with imports, scripts, workflows, "
             "Dockerfiles, and tool configs. A package is recommended for removal when nothing "
-            "in this repository references it. Peer dependencies and build backends stay."
+            "in this repository references it, or when the only code that calls it is unused. "
+            "Unused code is recommended for deletion with that package. A called package is "
+            "recommended for removal when that call is a finding. Peer dependencies and build backends stay."
         ),
     }
-    return {"summary": summary, "removals": removals, "held": held[:40], "held_omitted": max(0, len(held) - 40)}
+    return {
+        "summary": summary,
+        "removals": removals,
+        "closures": [],
+        "code": [],
+        "referenced_packages": referenced_packages,
+        "held": held[:40],
+        "held_omitted": max(0, len(held) - 40),
+    }
 
 
 def add_unused_components(unused: dict, nodes: list[dict], observations: list[dict], root: Path) -> dict:
-    """Keep the unused report on packages. Uncalled source symbols are not added."""
+    """Attach called-package closures and unused code linked to those packages."""
+    referenced = list(unused.pop("referenced_packages", []) or [])
+    texts = {rel: text for rel, text in _files(root)}
+    code = _unused_code(nodes or [], texts)
+    _suppress(root, code)
+    linked = _link_packages(referenced, code, texts)
+    closures = _closures(referenced, observations, root)
+    _harden_closures(closures, code)
+    removals = list(unused.get("removals") or [])
+    existing = {(item.get("name"), item.get("file")) for item in removals}
+    for item in linked:
+        key = (item.get("name"), item.get("file"))
+        if key in existing:
+            continue
+        existing.add(key)
+        removals.append(item)
+    dropped = _suppress(root, removals)
+    removals.sort(key=lambda item: (item.get("priority", 0), item.get("file") or "", item.get("line") or 0, item.get("name") or ""))
+    unused["removals"] = removals
+    unused["closures"] = closures
+    unused["code"] = code
+    summary = unused.setdefault("summary", {})
+    summary["removals"] = len(removals)
+    summary["closures"] = len(closures)
+    summary["code"] = len(code)
+    if dropped:
+        summary["omitted"] = int(summary.get("omitted") or 0) + dropped
+    kept = {(item.get("name"), item.get("file"), item.get("line")) for item in removals}
+    moved = [item for item in linked if (item.get("name"), item.get("file"), item.get("line")) in kept]
+    summary["referenced"] = max(0, int(summary.get("referenced") or 0) - len(moved))
     return unused
+
+
+def _unused_code(nodes: list[dict], texts: dict[str, str]) -> list[dict]:
+    """Python functions nothing calls and nothing else names."""
+    found = []
+    for node in nodes:
+        if str(node.get("language") or "").lower() != "python" or node.get("kind") != "function":
+            continue
+        if int(node.get("incoming") or 0) > 0 or node.get("receives"):
+            continue
+        file = str(node.get("file") or "").replace("\\", "/")
+        name = str(node.get("name") or "")
+        line = int(node.get("line") or 0)
+        if not file or not name or line < 1 or not _code_name_ok(name) or _test_file(file):
+            continue
+        rows = texts.get(file, "").splitlines()
+        if line > len(rows) or not re.match(r"^(?:async\s+)?def\s+", rows[line - 1].strip()):
+            continue
+        start, end = _span(rows, line)
+        if _entry_decorator(rows, start, line):
+            continue
+        if _name_used(name, texts, {file: [(start, end)]}):
+            continue
+        found.append(_code_record(node, name, file, line, rows, start, end))
+    found.sort(key=lambda item: (item["file"], item["line"], item["name"]))
+    return found
+
+
+def _code_name_ok(name: str) -> bool:
+    if len(name) < 3 or name.lower() in CODE_SKIP:
+        return False
+    return not (name.startswith("__") and name.endswith("__"))
+
+
+def _test_file(file: str) -> bool:
+    parts = [part.lower() for part in file.split("/")]
+    base = parts[-1]
+    if base == "conftest.py" or base.startswith("test_"):
+        return True
+    return any(part in {"test", "tests", "__tests__"} for part in parts[:-1])
+
+
+def _span(lines: list[str], line: int) -> tuple[int, int]:
+    start = line
+    while start > 1 and lines[start - 2].strip().startswith("@"):
+        start -= 1
+    indent = len(lines[line - 1]) - len(lines[line - 1].lstrip(" "))
+    end = line
+    index = line
+    while index < len(lines):
+        raw = lines[index]
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#"):
+            current = len(raw) - len(raw.lstrip(" "))
+            if current <= indent:
+                break
+        end = index + 1
+        index += 1
+    return start, end
+
+
+def _entry_decorator(lines: list[str], start: int, line: int) -> bool:
+    return any(ENTRY_DECORATOR.search(lines[index - 1]) for index in range(start, line))
+
+
+def _name_used(name: str, texts: dict[str, str], spans: dict[str, list[tuple[int, int]]]) -> bool:
+    definition = re.compile(rf"^(?:[ \t]*)(?:async[ \t]+)?def[ \t]+{re.escape(name)}\b")
+    parts = []
+    for rel, text in texts.items():
+        covered = spans.get(rel) or []
+        kept = []
+        for number, raw in enumerate(text.splitlines(), 1):
+            if any(start <= number <= end for start, end in covered):
+                continue
+            if definition.match(raw):
+                continue
+            kept.append(raw)
+        parts.append("\n".join(kept))
+    return _hit(name, "\n".join(parts).lower())
+
+
+def _code_record(node: dict, name: str, file: str, line: int, rows: list[str], start: int, end: int) -> dict:
+    evidence = rows[line - 1].strip()
+    record = {
+        "outcome": "delete",
+        "rule": "APP07",
+        "name": name,
+        "kind": "unused code",
+        "language": "Python",
+        "file": file,
+        "line": line,
+        "start": start,
+        "end": end,
+        "title": f"Unused code {name}",
+        "evidence": evidence,
+        "packages": [],
+        "what": f"Python function {name} at {file}:{line} is never called.",
+        "effect": "Deleting it does not change the code that still runs.",
+        "next": f"Delete {name} at {file}:{line}.",
+        "why": f"No route, call, or other reference names {name}.",
+        "window": _window(rows, line),
+        "depth": "unused code",
+        "confidence": "near 100%",
+        "priority": 0,
+        "database": _database("CWE-561"),
+        "architecture": (
+            f"Deleting {name} does not change the architecture of the code that still runs. "
+            "Nothing calls it."
+        ),
+        "qual": str((node.get("properties") or {}).get("qual") or name),
+    }
+    record["fingerprint"] = fingerprint("APP07", file, evidence)
+    return record
+
+
+def _link_packages(referenced: list[dict], code: list[dict], texts: dict[str, str]) -> list[dict]:
+    """Recommend removal of a package when unused code is the only caller."""
+    spans: dict[str, list[tuple[int, int]]] = {}
+    for item in code:
+        spans.setdefault(item["file"], []).append((item["start"], item["end"]))
+    linked = []
+    seen = set()
+    for pkg in referenced:
+        users = _code_using(pkg, code, texts)
+        if not users or _live_package_use(pkg, texts, spans):
+            continue
+        key = (str(pkg.get("name") or "").lower(), pkg.get("file"), pkg.get("line"))
+        if key in seen:
+            continue
+        seen.add(key)
+        for item in users:
+            names = item.setdefault("packages", [])
+            if pkg.get("name") not in names:
+                names.append(pkg.get("name"))
+        linked.append(_linked_removal(pkg, users))
+    for item in code:
+        packages = list(item.get("packages") or [])
+        if not packages:
+            continue
+        listed = ", ".join(str(name) for name in packages)
+        item["what"] = (
+            f"Python function {item['name']} at {item['file']}:{item['line']} is never called. "
+            f"It is the only code that calls {listed}."
+        )
+        item["effect"] = (
+            "Deleting it does not change the code that still runs. "
+            f"Removing {listed} with it drops the package this unused code was keeping installed."
+        )
+        item["next"] = f"Delete {item['name']} at {item['file']}:{item['line']}, then remove {listed} and refresh the lockfile."
+        item["architecture"] = (
+            f"Deleting {item['name']} and removing {listed} does not change the architecture of the code that still runs. "
+            "Nothing that still runs calls either one."
+        )
+    return linked
+
+
+def _code_using(pkg: dict, code: list[dict], texts: dict[str, str]) -> list[dict]:
+    needles = pkg.get("needles") or []
+    found = []
+    for item in code:
+        rows = texts.get(item["file"], "").splitlines()
+        blob = "\n".join(rows[item["start"] - 1:item["end"]])
+        if _evidence_calls(blob, needles):
+            found.append(item)
+    return found
+
+
+def _live_package_use(pkg: dict, texts: dict[str, str], spans: dict[str, list[tuple[int, int]]]) -> bool:
+    manifest = str(pkg.get("file") or "")
+    needles = pkg.get("needles") or []
+    for rel, text in texts.items():
+        if rel == manifest:
+            continue
+        covered = spans.get(rel) or []
+        for number, line in enumerate(text.splitlines(), 1):
+            if any(start <= number <= end for start, end in covered):
+                continue
+            if not _evidence_calls(line, needles):
+                continue
+            bindings = _import_bindings(line)
+            if bindings is None:
+                return True
+            if any(binding == "__unparsed__" or _binding_used(binding, texts, spans) for binding in bindings):
+                return True
+    return False
+
+
+def _binding_used(name: str, texts: dict[str, str], spans: dict[str, list[tuple[int, int]]]) -> bool:
+    for _rel, text in texts.items():
+        covered = spans.get(_rel) or []
+        for number, line in enumerate(text.splitlines(), 1):
+            if any(start <= number <= end for start, end in covered):
+                continue
+            if _import_bindings(line) is not None:
+                continue
+            if _hit(name, line.lower()):
+                return True
+    return False
+
+
+def _import_bindings(line: str) -> list[str] | None:
+    stripped = line.split("#", 1)[0].strip()
+    if not re.match(r"(?:import|from)\s+", stripped):
+        return None
+    if "(" in stripped and ")" not in stripped:
+        return ["__unparsed__"]
+    if stripped.startswith("from "):
+        match = re.match(r"from\s+\S+\s+import\s+(.+)$", stripped)
+        if not match:
+            return ["__unparsed__"]
+        return _binding_list(match.group(1))
+    match = re.match(r"import\s+(.+)$", stripped)
+    if not match:
+        return ["__unparsed__"]
+    names = []
+    for part in match.group(1).split(","):
+        piece = part.strip()
+        if not piece:
+            continue
+        if " as " in piece:
+            piece = piece.split(" as ")[-1].strip()
+        else:
+            piece = piece.split(".")[0].strip()
+        if re.match(r"^[A-Za-z_]\w*$", piece):
+            names.append(piece)
+    return names or ["__unparsed__"]
+
+
+def _binding_list(text: str) -> list[str]:
+    names = []
+    for part in text.strip("()").split(","):
+        piece = part.strip()
+        if not piece or piece == "*":
+            continue
+        if " as " in piece:
+            piece = piece.split(" as ")[-1].strip()
+        if re.match(r"^[A-Za-z_]\w*$", piece):
+            names.append(piece)
+    return names or ["__unparsed__"]
+
+
+def _linked_removal(pkg: dict, users: list[dict]) -> dict:
+    name = str(pkg.get("name") or "")
+    file = str(pkg.get("file") or "")
+    line = int(pkg.get("line") or 0)
+    dev = pkg.get("kind") == "dev package"
+    label = "dev package" if dev else "package"
+    places = ", ".join(f"{item['name']} at {item['file']}:{item['line']}" for item in users)
+    evidence = str(pkg.get("evidence") or name)
+    record = {
+        "outcome": "remove",
+        "rule": "APP07",
+        "name": name,
+        "kind": pkg.get("kind") or "package",
+        "language": pkg.get("language") or "",
+        "file": file,
+        "line": line,
+        "title": f"Unused {label} {name}",
+        "evidence": evidence,
+        "code": [{"name": item["name"], "file": item["file"], "line": item["line"]} for item in users],
+        "what": (
+            f"{pkg.get('language') or 'Declared'} {label} {name} is declared at {file}:{line}. "
+            f"The only code that calls it is unused: {places}."
+        ),
+        "effect": (
+            f"Deleting that unused code leaves nothing that calls {name}. "
+            f"Removing {name} then does not change the code that still runs."
+        ),
+        "next": f"Delete the unused code ({places}), remove {name} from {file}:{line}, then refresh the lockfile so {name} is not installed.",
+        "why": f"No code that still runs names {name}. Unused code {places} is the only reference.",
+        "window": "",
+        "depth": "unused code",
+        "confidence": "near 100%",
+        "priority": 1 if dev else 0,
+        "database": _database("CWE-1104"),
+        "architecture": (
+            f"Deleting the unused code and removing {name} does not change the architecture of the code that still runs. "
+            f"Nothing that still runs depends on {name}."
+        ),
+    }
+    record["fingerprint"] = fingerprint("APP07", file, evidence)
+    return record
+
+
+def _harden_closures(closures: list[dict], code: list[dict]) -> None:
+    for item in closures:
+        cover = _cover(code, str(item.get("file") or ""), int(item.get("line") or 0))
+        if cover is None:
+            continue
+        place = f"{cover['file']}:{cover['line']}"
+        item["code"] = {"name": cover["name"], "file": cover["file"], "line": cover["line"]}
+        item["architecture"] = (
+            f"This call is inside unused code {cover['name']}. Deleting {cover['name']} removes the hole. "
+            "The architecture of the code that still runs stays the same."
+        )
+        item["next"] = (
+            f"Delete unused code {cover['name']} at {place}, which deletes the call, "
+            f"remove {item.get('name')} from {item.get('manifest')}:{item.get('manifest_line')}, "
+            "and refresh the lockfile so it is not installed."
+        )
+
+
+def _cover(code: list[dict], file: str, line: int) -> dict | None:
+    for item in code:
+        if item.get("file") == file and int(item.get("start") or 0) <= line <= int(item.get("end") or 0):
+            return item
+    return None
 
 
 def _removal(item: Declared, texts: dict[str, str]) -> dict:
@@ -259,6 +623,119 @@ def _removal(item: Declared, texts: dict[str, str]) -> dict:
     }
     record["fingerprint"] = fingerprint("APP07", file, item.evidence)
     return record
+
+
+def _referenced_package(item: Declared) -> dict:
+    return {
+        "name": item.name,
+        "language": item.language,
+        "kind": item.kind,
+        "file": item.file,
+        "line": item.line,
+        "evidence": item.evidence,
+        "needles": list(item.needles),
+    }
+
+
+def _closures(referenced: list[dict], observations: list[dict], root: Path) -> list[dict]:
+    closures = []
+    seen: set[tuple] = set()
+    for obs in observations or []:
+        rule = str(obs.get("rule") or "").upper()
+        if rule not in CALL_RULES:
+            continue
+        evidence = " ".join(str(obs.get("evidence") or "").split())
+        call_file = str(obs.get("file") or "").replace("\\", "/")
+        if not evidence or not call_file:
+            continue
+        for pkg in referenced:
+            if call_file == str(pkg.get("file") or "").replace("\\", "/"):
+                continue
+            if not _evidence_calls(evidence, pkg.get("needles") or []):
+                continue
+            key = (str(pkg.get("name") or "").lower(), pkg.get("file"), call_file, obs.get("line"), rule)
+            if key in seen:
+                continue
+            seen.add(key)
+            closures.append(_closure(pkg, obs, evidence, root))
+    closures.sort(key=lambda item: (item["priority"], item["file"], item["line"], item["name"]))
+    return closures
+
+
+def _evidence_calls(evidence: str, needles: list[str]) -> bool:
+    corpus = evidence.lower()
+    return any(_hit(needle, corpus) for needle in needles)
+
+
+def _closure(pkg: dict, obs: dict, evidence: str, root: Path) -> dict:
+    name = str(pkg.get("name") or "")
+    call_file = str(obs.get("file") or "").replace("\\", "/")
+    call_line = int(obs.get("line") or 0)
+    rule = str(obs.get("rule") or "").upper()
+    title = str(obs.get("title") or "Finding")
+    manifest = f"{pkg.get('file')}:{pkg.get('line')}"
+    dev = pkg.get("kind") == "dev package"
+    label = "dev package" if dev else "package"
+    what = (
+        f"{pkg.get('language') or 'Declared'} {label} {name} is called at {call_file}:{call_line}. "
+        f"That call is the {rule} hole ({title})."
+    )
+    effect = (
+        f"The application reaches {name} through this call. "
+        f"Removing {name} from {manifest} and deleting the call takes this hole out of the product. "
+        f"{name} is no longer installed, so the same call cannot come back through this dependency."
+    )
+    step = (
+        f"Delete the call at {call_file}:{call_line}, remove {name} from {manifest}, "
+        f"and refresh the lockfile so {name} is not installed."
+    )
+    why = (
+        f"The finding evidence names {name}: {evidence}. "
+        f"{name} is declared at {manifest} and this repository calls it."
+    )
+    lines = _read_lines(root, call_file)
+    record = {
+        "outcome": "close",
+        "rule": rule,
+        "name": name,
+        "kind": pkg.get("kind") or "package",
+        "language": pkg.get("language") or "",
+        "file": call_file,
+        "line": call_line,
+        "manifest": pkg.get("file") or "",
+        "manifest_line": pkg.get("line") or 0,
+        "title": f"Remove {label} {name} to close {title}",
+        "evidence": evidence,
+        "what": what,
+        "effect": effect,
+        "next": step,
+        "why": why,
+        "window": _window(lines, call_line),
+        "depth": "called package",
+        "confidence": "the call names this package",
+        "priority": 1 if dev else 0,
+        "database": _database_for_rule(rule, evidence),
+        "architecture": (
+            f"Deleting the call and removing {name} closes this hole by subtraction. "
+            f"Other code that still calls {name} has to be deleted or replaced in the same change."
+        ),
+    }
+    record["fingerprint"] = str(obs.get("fingerprint") or "") or fingerprint(rule, call_file, evidence)
+    return record
+
+
+def _database_for_rule(rule: str, evidence: str) -> str:
+    from pathfinder.catalog import match
+
+    return str((match(rule, evidence) or {}).get("database") or "")
+
+
+def _read_lines(root: Path, rel: str) -> list[str]:
+    path = Path(root) / rel
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
 
 
 def _held(item: Declared) -> dict:

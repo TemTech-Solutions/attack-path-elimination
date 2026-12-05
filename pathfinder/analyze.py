@@ -193,11 +193,18 @@ def publish_model(model: RepoModel) -> dict:
         packaged["unused"] = find_unused(model.root)
     except Exception as exc:
         packaged["unused"] = {
-            "summary": {"files": 0, "symbols": 0, "removals": 0, "held": 0, "referenced": 0, "skipped": 0, "unparsed": 0, "omitted": 0, "error": f"{type(exc).__name__}: {exc}"},
+            "summary": {"files": 0, "symbols": 0, "removals": 0, "closures": 0, "code": 0, "held": 0, "referenced": 0, "skipped": 0, "unparsed": 0, "omitted": 0, "error": f"{type(exc).__name__}: {exc}"},
             "removals": [],
+            "closures": [],
+            "code": [],
             "held": [],
             "held_omitted": 0,
         }
+    from pathfinder.exceptions import validate_published
+    from pathfinder.query import attach_search
+    from pathfinder.threatmodel import attach_reviews
+
+    validate_published(packaged)
     from pathfinder.unused import add_unused_components
 
     packaged["unused"] = add_unused_components(
@@ -206,11 +213,6 @@ def publish_model(model: RepoModel) -> dict:
         packaged.get("observations") or [],
         model.root,
     )
-    from pathfinder.exceptions import validate_published
-    from pathfinder.query import attach_search
-    from pathfinder.threatmodel import attach_reviews
-
-    validate_published(packaged)
     attach_reviews(packaged)
     return attach_search(packaged)
 

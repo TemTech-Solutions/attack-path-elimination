@@ -522,9 +522,25 @@ def exception_scan(result: dict) -> dict:
                 removed += 1
                 continue
             kept_unused.append(item)
+        kept_closures = []
+        for item in unused.get("closures") or []:
+            if hop_is_excepted(item, pool):
+                removed += 1
+                continue
+            kept_closures.append(item)
+        kept_code = []
+        for item in unused.get("code") or []:
+            if hop_is_excepted(item, pool):
+                removed += 1
+                continue
+            kept_code.append(item)
         unused["removals"] = kept_unused
+        unused["closures"] = kept_closures
+        unused["code"] = kept_code
         summary = unused.setdefault("summary", {})
         summary["removals"] = len(kept_unused)
+        summary["closures"] = len(kept_closures)
+        summary["code"] = len(kept_code)
         result["unused"] = unused
     notes = exception_gaps(root, suppressed) if root else []
     validate_published(result)

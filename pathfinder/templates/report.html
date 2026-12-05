@@ -100,6 +100,7 @@ const stats = [
   ["High", card.high_paths || 0],
   ["Findings", card.findings || findings.length],
   ["Unused packages", unused.removals || 0],
+  ["Called packages", unused.closures || 0],
   ["Attack path score", card.attack_path_score || 0]
 ];
 const statsRoot = document.getElementById("stats");
@@ -124,6 +125,8 @@ document.getElementById("found").textContent =
   bands.Critical + " critical path(s), " + bands.High + " high path(s), and " + medium +
   " medium path(s). " + findings.length + " finding(s) stayed in this scan. " +
   (unused.removals || 0) + " unused package(s) can be removed. " +
+  (unused.closures || 0) + " called package(s) can be removed to close a hole. " +
+  (unused.code || 0) + " unused function(s) can be deleted. " +
   ((data.suppressed || []).length ? (data.suppressed || []).length + " exception(s) were left out. " : "");
 
 const list = document.getElementById("paths");
